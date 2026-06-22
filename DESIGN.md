@@ -13,7 +13,7 @@
 - 포켓몬 수집/배틀이라는 친숙한 메타포로 **참여도 향상**
 
 ### 1.2 핵심 기능 범위 (MVP → 확장)
-| 다에 | 기능 |
+| 단계 | 기능 |
 |------|------|
 | **MVP** | 로그인(교사/학생), 교사의 포인트 지급, 상점(몬스터볼 구매), 야생 조우, 포획, 도감 |
 | **2차** | 배틀 로직, 아이템(상처약·경험치사탕 등), 일일 조우 횟수 제한 |
@@ -27,7 +27,6 @@
 - 학급(반) 생성 및 학생 계정 관리
 - 학생에게 포인트 지급 (개별/일괄)
 - 활동 항목(보상 사유) 정의 및 지급 이력 조회
-- **상점 관리**: 판매 아이템 추가/수정/삭제, 가격·효과 설정, 노출 여부(enable) 토글
 - 야생 조우/배틀 규칙(일일 횟수, 포획 확률 등) 설정
 - 주간 배틀 이벤트 개최
 
@@ -72,38 +71,11 @@
 ```
 - 실패 시 볼 소모, 일정 확률로 포켓몬 도주
 
-### 3.5 배틀 (정식 규칙 반영)
-실제 포켓몬 게임의 배틀 규칙을 PokeAPI 데이터로 그대로 구현한다.
-
-**(1) 능력치** — PokeAPI `/pokemon/{id}`의 종족값(HP·공격·방어·특수공격·특수방어·스피드)을
-레벨과 함께 실능력치로 환산.
-```
-HP      = floor(0.01 × (2×base) × level) + level + 10
-기타스탯 = floor(0.01 × (2×base) × level) + 5
-```
-
-**(2) 기술** — `/pokemon/{id}`의 `moves`에서 학습 가능 기술을 가져와 최대 4개 보유.
-각 기술은 `/move/{id}`에서:
-- `power`(위력), `accuracy`(명중률), `pp`(사용 횟수)
-- `type`(기술 속성), `damage_class`(물리/특수/변화)
-
-**(3) 데미지 공식** (정식 공식 단순화)
-```
-base = ((2×level/5 + 2) × power × A/D) / 50 + 2
-damage = base × STAB × type_effectiveness × random(0.85~1.0)
-- A/D : 물리면 공격/방어, 특수면 특수공격/특수방어 (damage_class로 결정)
-- STAB: 기술 타입 == 포켓몬 타입이면 ×1.5
-- type_effectiveness : 타입 상성 배율
-```
-
-**(4) 타입 상성** — `/type/{id}`의 `damage_relations` 사용.
-- `double_damage_to` ×2, `half_damage_to` ×0.5, `no_damage_to` ×0
-- 2타입 포켓몬은 두 배율을 곱셈 (예: ×2 × ×0.5 = ×1)
-- 전체 18타입 상성표를 서버에 캐싱하여 매 배틀 참조
-
-**(5) 턴 진행** — 스피드가 높은 쪽이 선공. 명중률 판정 → 데미지 적용 → HP 0이면 종료.
-
-- 야생 배틀: HP를 깎을수록 포획률 ↑ (`hp_factor`)
+### 3.5 배틀 (단순화 모델)
+- 종족값(HP/공격/방어/스피드) 기반 턴제
+- 타입 상성표 적용 (PokeAPI `type` 데이터 활용)
+- 데미지 = f(공격력, 상대 방어력, 타입 상성, 레벨)
+- 야생 배틀: HP를 깎아 포획률 ↑
 - 주간 배틀: 학생 vs 학생 (또는 vs 교사봇) 토너먼트
 
 ---
@@ -146,19 +118,12 @@ ShopItem
 Inventory                // 학생 보유 아이템
   id, student_id(FK), item_id(FK), quantity
 
-PokemonCache             // PokeAPI 포켓몬 응답 캐시
-  pokedex_id(PK), name, types_json, base_stats_json,
-  learnable_moves_json, sprite_url, fetched_at
-
-MoveCache                // PokeAPI 기술 응답 캐시
-  move_id(PK), name, type, power, accuracy, pp, damage_class, fetched_at
-
-TypeChart                // 타입 상성표 캐시 (18타입)
-  attacking_type, defending_type, multiplier   // 0 / 0.5 / 1 / 2
+PokemonCache             // PokeAPI 응답 캐시
+  pokedex_id(PK), name, types_json, base_stats_json, sprite_url, fetched_at
 
 OwnedPokemon             // 학생이 포획한 포켓몬
   id, student_id(FK), pokedex_id(FK), nickname, level, exp,
-  current_hp, moveset_json, caught_at          // 보유 기술 최대 4개
+  current_hp, caught_at
 
 EncounterLog             // 일일 조우 횟수 추적
   id, student_id(FK), date, count
@@ -180,7 +145,6 @@ BattleRecord
 - `POST /points/grant` — 포인트 지급 (개별/일괄)
 - `GET  /points/history` — 지급 이력
 - `PUT  /classrooms/:id/settings` — 게임 규칙 설정
-- `POST /shop/items` / `PUT /shop/items/:id` / `DELETE /shop/items/:id` — 상점 아이템 관리
 
 ### 학생
 - `GET  /me` — 내 정보(포인트, 인벤토리)
@@ -208,9 +172,8 @@ BattleRecord
 ### 교사용
 1. **학급 대시보드** — 학생 목록, 포인트 현황
 2. **포인트 지급** — 학생 선택 + 사유 + 점수 (일괄 지급 지원)
-3. **상점 관리** — 판매 아이템 추가/수정/삭제, 가격·효과·노출 설정
-4. **설정** — 조우 횟수, 포획률, 등장 포켓몬 범위
-5. **이벤트 관리** — 주간 배틀 개최
+3. **설정** — 조우 횟수, 포획률, 상점 아이템·가격
+4. **이벤트 관리** — 주간 배틀 개최
 
 ---
 
@@ -238,4 +201,4 @@ BattleRecord
 1. 학생 로그인 방식 — 간편 코드(반 코드+번호) vs 개별 계정?
 2. 등장 포켓몬 범위 — 1세대(151마리)로 한정 vs 전체?
 3. DB — 초기엔 SQLite(간편)로 시작 후 PostgreSQL 전환 vs 처음부터 PostgreSQL?
-4. 배포 환경 — 교내 서버 / 클라우드(예: Render, Railway) / 로컈?
+4. 배포 환경 — 교내 서버 / 클라우드(예: Render, Railway) / 로컬?
