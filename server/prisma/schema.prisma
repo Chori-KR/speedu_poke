@@ -1,0 +1,141 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Teacher {
+  id           String      @id @default(cuid())
+  name         String
+  email        String      @unique
+  passwordHash String
+  classrooms   Classroom[]
+  createdAt    DateTime    @default(now())
+}
+
+model Classroom {
+  id        String     @id @default(cuid())
+  name      String
+  teacher   Teacher    @relation(fields: [teacherId], references: [id])
+  teacherId String
+  settings  Json       @default("{\"dailyEncounterLimit\":3,\"catchRateBase\":0.4,\"pokemonGenLimit\":151}")
+  students  Student[]
+  shopItems ShopItem[]
+  createdAt DateTime   @default(now())
+}
+
+model Student {
+  id          String         @id @default(cuid())
+  name        String
+  loginCode   String         @unique
+  points      Int            @default(0)
+  classroom   Classroom      @relation(fields: [classroomId], references: [id])
+  classroomId String
+  ledger      PointLedger[]
+  inventory   Inventory[]
+  pokemon     OwnedPokemon[]
+  encounters  EncounterLog[]
+  battles     BattleRecord[] @relation("attacker")
+  createdAt   DateTime       @default(now())
+}
+
+model PointLedger {
+  id        String   @id @default(cuid())
+  student   Student  @relation(fields: [studentId], references: [id])
+  studentId String
+  delta     Int
+  reason    String
+  createdBy String
+  createdAt DateTime @default(now())
+}
+
+model ShopItem {
+  id          String      @id @default(cuid())
+  classroom   Classroom   @relation(fields: [classroomId], references: [id])
+  classroomId String
+  type        String
+  name        String
+  price       Int
+  effect      Json
+  enabled     Boolean     @default(true)
+  inventory   Inventory[]
+}
+
+model Inventory {
+  id        String   @id @default(cuid())
+  student   Student  @relation(fields: [studentId], references: [id])
+  studentId String
+  item      ShopItem @relation(fields: [itemId], references: [id])
+  itemId    String
+  quantity  Int      @default(0)
+
+  @@unique([studentId, itemId])
+}
+
+model PokemonCache {
+  pokedexId      Int      @id
+  name           String
+  nameKo         String   @default("")
+  types          Json
+  baseStats      Json
+  learnableMoves Json     @default("[]")
+  spriteUrl      String
+  fetchedAt      DateTime @default(now())
+}
+
+model MoveCache {
+  moveId      Int      @id
+  name        String
+  type        String
+  power       Int?
+  accuracy    Int?
+  pp          Int?
+  damageClass String
+  fetchedAt   DateTime @default(now())
+}
+
+model TypeChart {
+  id            String @id @default(cuid())
+  attackingType String
+  defendingType String
+  multiplier    Float
+
+  @@unique([attackingType, defendingType])
+}
+
+model OwnedPokemon {
+  id        String   @id @default(cuid())
+  student   Student  @relation(fields: [studentId], references: [id])
+  studentId String
+  pokedexId Int
+  nickname  String?
+  level     Int      @default(5)
+  exp       Int      @default(0)
+  currentHp Int
+  maxHp     Int
+  moveset   Json     @default("[]")
+  caughtAt  DateTime @default(now())
+}
+
+model EncounterLog {
+  id        String @id @default(cuid())
+  student   Student @relation(fields: [studentId], references: [id])
+  studentId String
+  date      String
+  count     Int    @default(0)
+
+  @@unique([studentId, date])
+}
+
+model BattleRecord {
+  id         String   @id @default(cuid())
+  type       String
+  attacker   Student  @relation("attacker", fields: [attackerId], references: [id])
+  attackerId String
+  defenderId String
+  result     String
+  log        Json     @default("[]")
+  createdAt  DateTime @default(now())
+}
